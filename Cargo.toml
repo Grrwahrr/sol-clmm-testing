@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["interface", "program", "sdk"]
+
+[workspace.metadata.cli]
+solana = "2.1.0"
+
+[workspace.metadata.toolchains]
+format = "nightly-2024-08-08"
+lint = "nightly-2024-08-08"
+
+[workspace.package]
+edition = "2021"
+license = "Private"
+repository = "https://github.com/grrwahrr/sol-clmm"
+readme = "./README.md"
+
+[workspace.dependencies]
+pinocchio = "0.8.1"
+pinocchio-log = "0.4.0"
+pinocchio-pubkey = "0.2.4"
+pinocchio-system = "0.2.3"
+pinocchio-token = "0.3.0"

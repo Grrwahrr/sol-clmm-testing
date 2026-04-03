@@ -1,0 +1,35 @@
+[package]
+name = "clmm"
+version = "0.1.0"
+edition = { workspace = true }
+readme = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+publish = false
+
+[package.metadata.solana]
+program-id = "GrrdqcmcaJC5j7wv3S6nxyZdFCDDV7ESqyF8J3BW1GJB"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+logging = []
+test-sbf = []
+
+[dependencies]
+pinocchio = { workspace = true }
+pinocchio-log = { workspace = true }
+pinocchio-system = { workspace = true }
+pinocchio-token = { workspace = true }
+clmm-interface = { version = "^0", path = "../interface" }
+clmm-sdk = { version = "^0", path = "../sdk" }
+
+[dev-dependencies]
+assert_matches = "1.5.0"
+solana-program-test = "~1.18"
+solana-sdk = "~1.18"
+spl-token = { version="^4", features=["no-entrypoint"] }
+spl-token-2022 = { version="*", features=["no-entrypoint"] }
+spl-associated-token-account = "*"
+test-case = "3.3.1"

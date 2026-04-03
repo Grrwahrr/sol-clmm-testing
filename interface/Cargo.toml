@@ -1,0 +1,19 @@
+[package]
+name = "clmm-interface"
+version = "0.1.0"
+edition = { workspace = true }
+readme = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+idl = []
+
+[dependencies]
+pinocchio = { workspace = true }
+pinocchio-pubkey = { workspace = true }
+shank = { version = "0.4.3-alpha.1", features = ["pinocchio"] }
