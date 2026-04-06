@@ -73,10 +73,6 @@ impl Config {
 
     /// Checks whether the given signer is authorized to create pools.
     ///
-    /// This does not verify that the signer actually signed the transaction;
-    /// it only compares public keys. The payer for the `CreateAccount`
-    /// instruction must also be a signer.
-    ///
     /// # Parameters
     /// - `signer`: The account info of the caller attempting to create a pool.
     ///

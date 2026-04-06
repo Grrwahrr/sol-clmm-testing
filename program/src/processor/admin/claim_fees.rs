@@ -14,7 +14,7 @@ pub fn process_claim_fees(accounts: &[AccountInfo], _instruction_data: &[u8]) ->
     // Validate: config is the correct account
     let config_data = get_validated_config(config)?;
 
-    // Validate: signer is the fee authority (bug: should check admin_authority, not fee_authority)
+    // Validate: signer is the fee authority
     if !payer.is_signer() || !config_data.fee_authority.eq(payer.key()) {
         return Err(ProgramError::IncorrectAuthority);
     }

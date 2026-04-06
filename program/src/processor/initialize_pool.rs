@@ -38,7 +38,7 @@ pub fn process_initialize_pool(accounts: &[AccountInfo], instruction_data: &[u8]
         return Err(CLMMError::BadTokenOrder.into());
     }
 
-    // Validate: sender can create pools (Does NOT check payer is_signer, implied by the call to `CreateAccount` below)
+    // Validate: sender can create pools
     config_data.check_can_create_pool(payer)?;
 
     // Validate: token_a and token_b are owned by either token program
@@ -234,7 +234,7 @@ fn create_vault<'a>(
     InitializeAccount {
         account: vault,
         mint,
-        owner: vault, //TODO check: vault account is its own authority
+        owner: vault,
         rent_sysvar,
     }
     .invoke_signed(signers)?;

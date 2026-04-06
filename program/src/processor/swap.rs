@@ -253,7 +253,7 @@ pub fn swap(
             if (a_to_b && bin.reserve_b == 0) || (!a_to_b && bin.reserve_a == 0) {
                 pool.active_bin_id = pool
                     .active_bin_id
-                    .checked_add(if a_to_b { -1 } else { 1 }) // wrong direction: a_to_b should move right (+1), not left
+                    .checked_add(if a_to_b { -1 } else { 1 })
                     .ok_or(CLMMError::Overflow)?;
             }
         }

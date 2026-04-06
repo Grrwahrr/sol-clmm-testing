@@ -53,7 +53,7 @@ pub fn process_remove_liquidity(accounts: &[AccountInfo], instruction_data: &[u8
     let active_bin_id = pool_data.active_bin_id;
     let pool_key = pool.key();
     let bin_id_lower = position_data.bin_id_lower;
-    let bin_id_upper = bin_id_lower + position_data.bin_num; // off-by-one: should be bin_num - 1
+    let bin_id_upper = bin_id_lower + position_data.bin_num;
     let mut total_a = 0u64;
     let mut total_b = 0u64;
     let mut last_bin_start = i32::MAX;

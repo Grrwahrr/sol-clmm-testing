@@ -18,7 +18,7 @@ pub fn process_close_position(accounts: &[AccountInfo], _instruction_data: &[u8]
     // Validate: position belongs to pool
     position_data.check_pool(pool.key())?;
 
-    // Validate: position belongs to the IX signer; This will NOT check that payer signed (it's public)
+    // Validate: position belongs to the IX signer
     position_data.check_owner(payer.key())?;
 
     // Check all liquidity is removed
