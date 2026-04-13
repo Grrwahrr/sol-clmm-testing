@@ -225,7 +225,7 @@ current bin values after each partial removal.
 InitializeAccount {
     account: vault,
     mint,
-    owner: vault, // TODO check: vault account is its own authority
+    owner: vault,
     ...
 }
 ```
@@ -233,8 +233,7 @@ InitializeAccount {
 The vault token account is initialized with itself as the SPL token authority.
 The standard pattern is to use the pool PDA as the vault authority. While this
 works because the vault PDA can sign for itself, it creates an unusual authority
-relationship and the `TODO` comment indicates it was not intentionally designed
-this way.
+relationship that was likely not intentionally designed this way.
 
 ---
 
@@ -276,6 +275,136 @@ unpredictable `i32`, potentially initializing the pool at a garbage active bin.
 
 ---
 
+### 15. Stub `update_fee_snapshots` in `compound_position` — double-claim fee drain
+
+**File:** `program/src/processor/compound_position.rs`
+
+```rust
+fn update_fee_snapshots(
+    position_data: &mut Position,
+    pool_key: &Pubkey,
+    bin_spans: &[AccountInfo],
+) -> ProgramResult {
+    // [Same optimized implementation as in harvest_position]
+    Ok(())
+}
+```
+
+`process_compound_position` calls `calculate_accrued_fees` to determine pending
+fees, adds them back into bin reserves as liquidity, then calls
+`update_fee_snapshots` to advance the position's fee baseline. But
+`update_fee_snapshots` is an unimplemented stub that returns `Ok(())`
+without writing anything.
+
+Because the position's `last_fee_per_liquidity_a/b` snapshots are never
+advanced, the same fee delta is recomputable indefinitely. An attacker can:
+
+1. Call `compound_position` — fees are added to bin reserves as liquidity,
+   but snapshots stay stale.
+2. Call `harvest_position` — `calculate_accrued_fees` recomputes the same
+   delta (snapshots haven't moved) and transfers real tokens from the vault.
+3. Repeat — each cycle extracts the full fee amount as tokens while also
+   inflating the position's liquidity.
+
+Compare with `harvest_position.rs`, which correctly iterates bins and sets
+`position_data.last_fee_per_liquidity_a[offset] = bin.fee_per_liquidity_a`
+after computing fees.
+
+**Fix:** Implement `update_fee_snapshots` with the same snapshot-advancing
+logic used in `harvest_position`, or extract that logic into a shared helper.
+
+---
+
+### 16. Unchecked arithmetic in `compound_position` — silent overflow on fee compounding
+
+**File:** `program/src/processor/compound_position.rs`
+
+```rust
+bin.reserve_b += bin_fee_b as u64;
+bin.liquidity += bin_fee_b as u64;
+position_data.liquidity[offset] += bin_fee_b as u64;
+total_b_added += bin_fee_b as u64;
+```
+
+All arithmetic in the fee-compounding loop uses plain `+=` instead of
+`checked_add`. Every other processor in the codebase (`add_liquidity`,
+`remove_liquidity`, `swap`) uses `checked_add(...).ok_or(CLMMError::Overflow)?`
+for the same fields. On the Solana SBF target, Rust compiles in release mode
+with `overflow-checks = false`, so an overflow here wraps silently rather than
+panicking.
+
+In practice the severity is low: the values being added are per-bin fee shares,
+which are a small fraction of swap volume, divided proportionally across bins.
+Reaching `u64::MAX` (~1.8×10¹⁹) on any single field would require
+astronomically large cumulative fee accrual in a single bin. Under realistic
+token supplies and volumes this is not exploitable, but it violates the
+codebase's own safety conventions and would be flagged in any audit.
+
+**Fix:** Replace all `+=` with `.checked_add(...).ok_or(CLMMError::Overflow)?`.
+
+---
+
+### 18. Fee distribution truncation bricks `compound_position`
+
+**File:** `program/src/processor/compound_position.rs`
+
+```rust
+let bin_share = (existing_liquidity as u128 * BPS_DENOMINATOR as u128) / total_existing_liquidity;
+let bin_fee_a = (fees.token_a as u128 * bin_share) / BPS_DENOMINATOR as u128;
+```
+
+Two rounds of integer division truncate fractional fees per bin. The sum of
+distributed fees across bins will almost always be less than the original total.
+The function then enforces a strict equality check:
+
+```rust
+if total_a_added != fees.token_a || total_b_added != fees.token_b {
+    return Err(CLMMError::IncompleteFeeCompounding.into());
+}
+```
+
+For any position with more than one bin where fees don't divide evenly (i.e.
+nearly every real-world case), this check fails and the transaction reverts.
+The compound feature is effectively a permanent DoS — not a fund loss, since
+users can still harvest fees via `harvest_position`.
+
+Combined with #15 (stub `update_fee_snapshots`) and #16 (unchecked arithmetic),
+the entire `compound_position` processor is non-functional.
+
+**Fix:** Either use a remainder-distribution pattern (give the last bin the
+leftover), or relax the check to `total_a_added <= fees.token_a` with a
+dust threshold.
+
+---
+
+## Info / Low
+
+### 17. `set_fee` and `initialize` accept unbounded fee basis points
+
+**File:** `program/src/processor/admin/set_fee.rs`, `program/src/processor/initialize.rs`
+
+```rust
+// set_fee.rs — no bounds check
+pool_data.fee = args.fee_bps();
+```
+
+Neither `set_fee` nor `initialize` validates that `fee_bps` or
+`default_protocol_fee_share` fall within `0..=10000` (0–100%). A fee authority
+can set `pool.fee` to any `u16` value up to 65535.
+
+With `fee_bps > 10000`, `calculate_swap_out` computes
+`1.0 - (fee_bps / 10000.0)` which goes negative, hitting the `< 0.0` guard
+and returning `Overflow`. The practical effect is that swaps brick (revert)
+rather than draining funds. Values just under 10000 (e.g. 9999 = 99.99%) are
+technically accepted and would extract nearly all swap value as fees, but that
+requires a compromised fee authority — a trust assumption, not a code-level
+exploit.
+
+**Fix:** Add `if args.fee_bps() > MAX_FEE_BPS { return Err(...) }` in both
+`set_fee` and `initialize`. Same for `default_protocol_fee_share`.
+
+---
+
 ## Summary Table
 
 | # | File | Severity | Origin | Description |
@@ -294,3 +423,7 @@ unpredictable `i32`, potentially initializing the pool at a garbage active bin.
 | 12 | `close_position.rs` | Low | Planted | `total_positions` underflow |
 | 13 | `initialize_pool.rs` | Low | Planted | `bin_step == 0` not validated early |
 | 14 | `initialize_pool.rs` | Low | Planted | NaN/infinity `initial_price` not rejected |
+| 15 | `compound_position.rs` | High | Scanner-found | Stub `update_fee_snapshots` — double-claim fee drain |
+| 16 | `compound_position.rs` | Low | Scanner-found | Unchecked arithmetic in fee compounding |
+| 17 | `set_fee.rs` / `initialize.rs` | Info/Low | Scanner-found | Unbounded fee bps — bricks swaps or excessive fees |
+| 18 | `compound_position.rs` | Medium | Scanner-found | Fee truncation + strict check bricks compounding |
