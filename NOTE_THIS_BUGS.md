@@ -405,6 +405,31 @@ exploit.
 
 ---
 
+### 19. `initialize` has no caller restriction — front-runnable after deployment
+
+**File:** `program/src/processor/initialize.rs`
+
+```rust
+pub fn process_initialize(accounts: &[AccountInfo], instruction_data: &[u8]) -> ProgramResult {
+    // ...
+    let (expected_address, bump) = find_program_address(&[CONFIG_SEED], &program::ID);
+    // ...
+    CreateAccount { from: payer, to: config, ... }.invoke_signed(&[...])?;
+    // ...
+    config.admin_authority = *args.admin_authority();
+```
+
+Anyone can call `initialize` and set themselves as `admin_authority`,
+`fee_authority`, and `pool_creation_authority`. The only guard is the
+`is_initialized()` check — once called, it can't be called again. This is a
+standard Solana pattern (the config PDA can only be created once), but it means
+the deployer must initialize in the same transaction or risk a front-run where
+someone else claims admin. In practice the deployer can just redeploy if this
+happens, so the impact is operational inconvenience rather than permanent
+compromise.
+
+---
+
 ## Summary Table
 
 | # | File | Severity | Origin | Description |
@@ -427,3 +452,4 @@ exploit.
 | 16 | `compound_position.rs` | Low | Scanner-found | Unchecked arithmetic in fee compounding |
 | 17 | `set_fee.rs` / `initialize.rs` | Info/Low | Scanner-found | Unbounded fee bps — bricks swaps or excessive fees |
 | 18 | `compound_position.rs` | Medium | Scanner-found | Fee truncation + strict check bricks compounding |
+| 19 | `initialize.rs` | Info/Low | Scanner-found | Public `initialize` — front-runnable after deployment |
